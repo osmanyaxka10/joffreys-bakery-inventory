@@ -46,6 +46,7 @@ const navItems = [
   ['movements','≋','Movements'],
   ['variance','±','Variance'],
   ['compare','⇋','Compare Sheet'],
+  ['datecheck','🔎','Date Check'],
   ['counts','✎','Closing Counts'],
   ['adjustments','±','Adjustments'],
   ['waste','♲','Waste'],
@@ -79,6 +80,7 @@ const pageMeta = {
   monthly:['Monthly Chart','Warehouse receiving and transfers — day by day'],
   recvsheet:['Receiving Sheet','Type the invoice quantities — expiry and cost per line'],
   sheet:['Transfer Sheet','Type the daily sheet quantities — checked against Warehouse stock'],
+  datecheck:['Date Check','Received and transferred between two dates — read only'],
   compare:['Compare Sheet','Closing stock, received, transferred and available — per item'],
   variance:['Variance','Counted stock against the system: over (+) and short (−) by product'],
   scan:['Scan Invoice','Read a supplier invoice photo and draft the receiving automatically'],
@@ -1192,6 +1194,56 @@ const pages = {
     ],{filters:[{key:'branch_name',label:'Location',type:'location'},{key:'changed_by_name',label:'Changed By'}],filename:'joffreys-expiry-corrections',title:'Joffrey’s Bakery Expiry Correction Audit',pageSize:25});
   },
 
+  async datecheck(){
+    const WH=Number(state.warehouse?.id||1);
+    const now=isoToday();const from0=now.slice(0,8)+'01';
+    content.innerHTML=`<div class="doc-filter"><label>From<input type="date" id="dcFrom" value="${from0}"></label><label>To<input type="date" id="dcTo" value="${now}"></label><label>Product<select id="dcProd"><option value="">All products</option></select></label><button class="btn primary" id="dcGo">Show</button></div>
+    <div class="info-banner"><b>Read only</b> — nothing here can change stock. <b>Received</b> = receivings into Bakery Warehouse. <b>Transferred</b> = transfers out of Bakery Warehouse to the shops. Tap a product (or pick one above) to see it day by day.</div>
+    <div id="dcKpi"></div><div id="dcTable"></div>`;
+    let R=[],T=[];
+    const fetchAll=async make=>{const out=[];for(let p=0;;p++){const {data,error}=await make().range(p*1000,p*1000+999);if(error)throw error;out.push(...(data||[]));if(!data||data.length<1000)break;}return out;};
+    const draw=()=>{
+      const pid=$('#dcProd').value,from=$('#dcFrom').value,to=$('#dcTo').value;
+      const totR=sum(R.filter(x=>!pid||String(x.product_id)===pid),'quantity'),totT=sum(T.filter(x=>!pid||String(x.product_id)===pid),'quantity');
+      $('#dcKpi').innerHTML=`<div class="kpi-grid kpi-grid-3">${kpi('Received',qty(totR)+' pcs',`${dateFmt(from)} – ${dateFmt(to)}`)}${kpi('Transferred',qty(totT)+' pcs','Bakery Warehouse → shops')}${kpi('Difference',qty(totR-totT)+' pcs','received − transferred')}</div>`;
+      if(!pid){
+        const m=new Map();
+        const get=x=>{if(!m.has(x.product_id))m.set(x.product_id,{product_id:x.product_id,product_code:x.product_code,product_name:x.product_name,received:0,transferred:0});return m.get(x.product_id);};
+        R.forEach(x=>{get(x).received+=Number(x.quantity||0);});T.forEach(x=>{get(x).transferred+=Number(x.quantity||0);});
+        const rows=[...m.values()].map(r=>({...r,diff:r.received-r.transferred}));
+        renderDataTable('#dcTable',rows,[{key:'product_code',label:'SKU'},{key:'product_name',label:'Product'},{key:'received',label:'Received',type:'qty',align:'right'},{key:'transferred',label:'Transferred',type:'qty',align:'right'},{key:'diff',label:'Received − Transferred',type:'qty',align:'right'}],
+          {filename:'joffreys-date-check',title:`Joffrey’s Bakery · Received and transferred · ${dateFmt(from)} – ${dateFmt(to)}`,pageSize:200,sortKey:'product_name',sortDir:'asc',rowKey:'product_id',onRow:r=>{$('#dcProd').value=String(r.product_id);draw();}});
+      }else{
+        const m=new Map();
+        const get=d=>{if(!m.has(d))m.set(d,{date:d,received:0,transferred:0,transfers:new Set(),rrefs:new Set(),trefs:new Set()});return m.get(d);};
+        R.filter(x=>String(x.product_id)===pid).forEach(x=>{const g=get(String(x.date).slice(0,10));g.received+=Number(x.quantity||0);if(x.invoice_no||x.reference_no)g.rrefs.add(x.invoice_no||x.reference_no);});
+        T.filter(x=>String(x.product_id)===pid).forEach(x=>{const g=get(String(x.date).slice(0,10));g.transferred+=Number(x.quantity||0);g.transfers.add(x.transfer_id);if(x.reference_no)g.trefs.add(x.reference_no);});
+        const rows=[...m.values()].map(g=>({date:g.date,received:g.received,transferred:g.transferred,count:g.transfers.size,rref:[...g.rrefs].join(', '),tref:[...g.trefs].join(', ')}));
+        const name=(R.concat(T).find(x=>String(x.product_id)===pid)||{}).product_name||'';
+        $('#dcTable').innerHTML='<div class="page-actions"><button class="btn" id="dcAll">◂ All products</button></div><div id="dcDaily"></div>';
+        $('#dcAll').onclick=()=>{$('#dcProd').value='';draw();};
+        renderDataTable('#dcDaily',rows,[{key:'date',label:'Date',type:'date'},{key:'received',label:'Received',type:'qty',align:'right'},{key:'transferred',label:'Transferred',type:'qty',align:'right'},{key:'count',label:'No. of transfers',type:'qty',align:'right'},{key:'rref',label:'Receiving ref'},{key:'tref',label:'Transfer ref'}],
+          {filename:`joffreys-date-check-${name}`.replace(/\s+/g,'-'),title:`Joffrey’s Bakery · ${name} · ${dateFmt(from)} – ${dateFmt(to)}`,pageSize:400,sortKey:'date',sortDir:'asc'});
+      }
+    };
+    const load=async()=>{
+      const from=$('#dcFrom').value,to=$('#dcTo').value;
+      if(!from||!to)return toast('Choose both dates','error');
+      if(from>to)return toast('From date is after To date','error');
+      $('#dcTable').innerHTML='<p class="muted">Loading…</p>';
+      try{
+        [R,T]=await Promise.all([
+          fetchAll(()=>supabase.from('v_daily_receiving_report').select('date,receiving_id,reference_no,invoice_no,product_id,product_code,product_name,quantity').eq('branch_id',WH).gte('date',from).lte('date',to).order('date').order('receiving_id').order('product_id')),
+          fetchAll(()=>supabase.from('v_daily_transfer_report').select('date,transfer_id,reference_no,product_id,product_code,product_name,quantity').eq('from_branch_id',WH).gte('date',from).lte('date',to).order('date').order('transfer_id').order('product_id'))]);
+        const keep=$('#dcProd').value;const names=new Map();R.concat(T).forEach(x=>names.set(String(x.product_id),x.product_name));
+        $('#dcProd').innerHTML='<option value="">All products</option>'+[...names.entries()].sort((a,b)=>String(a[1]).localeCompare(String(b[1]))).map(([id,n])=>`<option value="${esc(id)}">${esc(n)}</option>`).join('');
+        $('#dcProd').value=names.has(keep)?keep:'';
+        draw();
+      }catch(e){$('#dcTable').innerHTML='';fail(e,'Load failed');}
+    };
+    $('#dcGo').onclick=load;$('#dcProd').onchange=draw;$('#dcFrom').onchange=load;$('#dcTo').onchange=load;
+    await load();
+  },
   async compare(){
     const to0=isoToday();let from='2026-10-01',to=to0;
     const locs=(state.branches||[]).filter(b=>b.is_active!==false);
