@@ -1,4 +1,4 @@
-const CACHE_NAME = 'joffreys-bakery-pwa-v20261030-01';
+const CACHE_NAME = 'joffreys-bakery-pwa-v20261205-01';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

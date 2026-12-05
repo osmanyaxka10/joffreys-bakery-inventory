@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111827"><title>Inventory Control Center — Joffrey's Bakery</title>
+<style>
+:root{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#172033;background:#f3f5f8}*{box-sizing:border-box}body{margin:0}.wrap{max-width:1500px;margin:auto;padding:22px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}.top h1{font-size:23px;margin:0}.muted{color:#64748b;font-size:12px}.btn,button{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:9px 12px;font-weight:700;cursor:pointer}.primary{background:#111827;color:white;border-color:#111827}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}.card,.panel{background:#fff;border:1px solid #dfe4ea;border-radius:12px;padding:15px;min-width:0}.k{font-size:10px;color:#64748b;text-transform:uppercase;font-weight:800}.v{font-size:24px;font-weight:850;margin:7px 0}.panel{margin:14px 0}.panel h2{font-size:15px;margin:0 0 8px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.field{display:grid;gap:5px;font-size:11px;font-weight:750}.field input{padding:9px;border:1px solid #cbd5e1;border-radius:7px;width:120px}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:12px}th,td{padding:9px 8px;border-bottom:1px solid #e5e7eb;text-align:left;white-space:nowrap}th{background:#f8fafc;color:#475569;font-size:10px;text-transform:uppercase;position:sticky;top:0}.num{text-align:right;font-variant-numeric:tabular-nums}.pill{padding:3px 7px;border-radius:99px;background:#eef2f7;font-size:10px;font-weight:800}.good{color:#166534;background:#ecfdf3}.warn{color:#92400e;background:#fff7ed}.bad{color:#991b1b;background:#fef2f2}.note{font-size:11px;color:#64748b;line-height:1.5}.formula{font-family:ui-monospace,monospace;background:#f8fafc;padding:9px;border-radius:7px;font-size:12px}.error{padding:14px;background:#fef2f2;color:#991b1b;border-radius:8px}@media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.wrap{padding:12px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.v{font-size:19px}}
+</style></head><body><main class="wrap">
+<header class="top"><div><h1>Inventory Control Center</h1><div class="muted">Joffrey's Bakery Jeddah · Read-only management analysis</div></div><div class="row"><button id="back">← Back to app</button><button class="primary" id="refresh">Refresh data</button></div></header>
+<div id="status" class="muted">Checking your session…</div><section id="app" hidden>
+<div class="grid" id="kpis"></div>
+<section class="panel"><h2>Reorder level calculator</h2><p class="note">ROL = (average daily dispatch × supplier lead time) + safety stock. Dispatches from the Bakery Warehouse are used as a demand proxy, not actual retail sales. Enter lead time and safety-stock days below.</p>
+<div class="row"><label class="field">Supplier lead time (days)<input id="lead" type="number" min="0" value="3"></label><label class="field">Safety stock (days)<input id="safety" type="number" min="0" value="2"></label><span class="formula">ROL = (Daily dispatch × Lead time) + Safety stock</span></div><div class="tablewrap" id="rolTable"></div></section>
+<section class="panel"><h2>Stock movement classification</h2><p class="note">ABC classes are based on cumulative 30-day dispatch value (A = first 80%, B = next 15%, C = final 5%). Movement classes use observed dispatch volume: non-moving = zero dispatch in 30 days; fast/slow are the top/bottom quartiles among products with movement.</p><div class="tablewrap" id="classTable"></div></section>
+<section class="panel"><h2>FEFO / expiry control</h2><p class="note">First Expired, First Out: issue the batch with the earliest valid expiry date first. This list is sorted by expiry date, with missing expiry dates shown separately.</p><div class="tablewrap" id="expiryTable"></div></section>
+<section class="panel"><h2>EOQ calculator</h2><p class="note">EOQ = √(2 × D × S ÷ H). Enter annual demand (D), ordering cost per order (S), and annual holding cost per unit (H). These cost inputs are not assumed or written to the product master.</p><div class="row"><label class="field">Annual demand (PCS)<input id="demand" type="number" min="0" placeholder="e.g. 12000"></label><label class="field">Order cost (SAR/order)<input id="orderCost" type="number" min="0" step=".01" placeholder="e.g. 50"></label><label class="field">Holding cost (SAR/unit/year)<input id="holding" type="number" min="0" step=".01" placeholder="e.g. 2"></label><span class="formula" id="eoqResult">EOQ: enter all three values</span></div></section>
+<section class="panel"><h2>Replenishment suggestions</h2><p class="note">Existing app rule: branch target 2 days of cover, warehouse target 3 days, based on the last 14 days of warehouse transfers. Review quantities before creating a transfer or purchase order.</p><div class="tablewrap" id="repTable"></div></section>
+</section></main>
+<script type="module">
+import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+const supabase=createClient('https://ivqygskesdrretwgouea.supabase.co','sb_publishable_f4Jv-1y826TQkpRbVYAeEg_91xKWGSx',{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+const $=s=>document.querySelector(s), esc=v=>String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])), n=v=>Number(v||0).toLocaleString('en-US',{maximumFractionDigits:2}), date=v=>v?new Date(v+'T00:00:00').toLocaleDateString('en-GB'):'Missing';
+let data={};
+$('#back').onclick=()=>location.href='./';
+$('#refresh').onclick=load;
+function table(rows,cols){return '<table><thead><tr>'+cols.map(c=>'<th>'+c[1]+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.map(r=>'<tr>'+cols.map(c=>'<td class="'+(c[2]?'num':'')+'">'+(c[3]?c[3](r[c[0]],r):esc(r[c[0]]??'—'))+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+cols.length+'">No records found</td></tr>')+'</tbody></table>'}
+function kpi(label,value,hint){return '<div class="card"><div class="k">'+label+'</div><div class="v">'+value+'</div><div class="muted">'+hint+'</div></div>'}
+async function load(){
+  $('#status').textContent='Loading live Supabase data…';$('#app').hidden=true;
+  try{
+    const {data:sessionData,error:authError}=await supabase.auth.getSession();if(authError)throw authError;if(!sessionData.session){$('#status').innerHTML='Please <a href="./">sign in to the main app</a> first.';return;}
+    const {data:branches,error:be}=await supabase.from('branches').select('id,name').eq('is_active',true);if(be)throw be;
+    const wh=branches.find(b=>b.name==='Warehouse');if(!wh)throw new Error('Bakery Warehouse branch not found');
+    const from=new Date();from.setDate(from.getDate()-30);const fromIso=from.toISOString().slice(0,10);
+    const [p,s,t,e,r]=await Promise.all([
+      supabase.from('v_stock_positions').select('*').eq('branch_id',wh.id),
+      supabase.from('v_daily_transfer_report').select('date,product_id,product_name,quantity,total_value').eq('from_branch_id',wh.id).gte('date',fromIso).limit(20000),
+      supabase.from('v_expiry_alerts').select('*').eq('branch_id',wh.id).gt('remaining_quantity',0).limit(10000),
+      supabase.rpc('replenishment_suggestions')
+    ]);
+    for(const x of [p,s,t])if(x.error)throw x.error;if(e.error)throw e.error;
+    data={stock:p.data||[],moves:s.data||[],expiry:t.data||[],rep:e.data||[]};
+    render();$('#status').textContent='Live data loaded · '+new Date().toLocaleString();
+    $('#app').hidden=false;
+  }catch(err){$('#status').innerHTML='<div class="error">'+esc(err.message||err)+'</div>';}
+}
+function render(){
+ const stock=data.stock,moves=data.moves,expiry=data.expiry;
+ const by=new Map();moves.forEach(x=>{let v=by.get(Number(x.product_id))||{qty:0,value:0,last:''};v.qty+=Number(x.quantity||0);v.value+=Number(x.total_value||0);if(String(x.date)>v.last)v.last=String(x.date);by.set(Number(x.product_id),v);});
+ const total=stock.reduce((a,x)=>a+Number(x.stock_value||0),0),units=stock.reduce((a,x)=>a+Number(x.available_quantity||0),0),low=stock.filter(x=>Number(x.available_quantity)<=Number(x.reorder_threshold||x.low_stock_alert||0)).length,expired=expiry.filter(x=>Number(x.days_until_expiry)<0).reduce((a,x)=>a+Number(x.remaining_quantity||0),0),soon=expiry.filter(x=>Number(x.days_until_expiry)>=0&&Number(x.days_until_expiry)<=7).reduce((a,x)=>a+Number(x.remaining_quantity||0),0);
+ $('#kpis').innerHTML=kpi('Warehouse stock',n(units),'PCS across active products')+kpi('Stock value','SAR '+n(total),'Current system valuation')+kpi('At / below reorder threshold',n(low),'Review reorder points')+kpi('Expiry risk',n(expired+soon),'Expired '+n(expired)+' · due ≤7d '+n(soon));
+ const lead=Math.max(0,Number($('#lead').value||0)),safe=Math.max(0,Number($('#safety').value||0));
+ const rol=stock.map(x=>{const u=by.get(Number(x.product_id))||{qty:0,value:0,last:''},daily=u.qty/30,rol=daily*lead+daily*safe;return {...x,daily,rol,stock:Number(x.available_quantity||0),abcValue:u.value,move:u.qty,last:u.last};});
+ $('#rolTable').innerHTML=table(rol.filter(x=>x.stock<=x.rol||x.stock<=Number(x.reorder_threshold||0)).sort((a,b)=>(a.stock-a.rol)-(b.stock-b.rol)),[['product_code','SKU'],['product_name','Product'],['supplier_name','Supplier'],['stock','Stock',true],['daily','Avg dispatch/day',true,(v)=>n(v)],['rol','Calculated ROL',true,(v)=>n(v)],['reorder_threshold','System threshold',true],['last','Last dispatch']]);
+ const active=rol.filter(x=>x.move>0).sort((a,b)=>a.daily-b.daily),q=Math.max(1,Math.ceil(active.length*.25)),fast=new Set(active.slice(-q).map(x=>x.product_id)),slow=new Set(active.slice(0,q).map(x=>x.product_id));
+ const ranked=[...rol].sort((a,b)=>b.abcValue-a.abcValue);let cum=0;ranked.forEach(x=>{cum+=x.abcValue;x.abc=x.abcValue<=0?'—':cum/Math.max(1,ranked.reduce((a,z)=>a+z.abcValue,0))<=.8?'A':cum/Math.max(1,ranked.reduce((a,z)=>a+z.abcValue,0))<=.95?'B':'C';x.motion=x.move===0?'Non-moving':fast.has(x.product_id)?'Fast-moving':slow.has(x.product_id)?'Slow-moving':'Regular';});
+ $('#classTable').innerHTML=table(ranked.sort((a,b)=>b.abcValue-a.abcValue),[['product_code','SKU'],['product_name','Product'],['stock','Stock',true],['move','Dispatched 30d',true],['daily','Avg/day',true,v=>n(v)],['abc','ABC'],['motion','Movement class'],['last','Last dispatch']]);
+ $('#expiryTable').innerHTML=table(expiry.sort((a,b)=>String(a.expiry_date||'9999').localeCompare(String(b.expiry_date||'9999'))),[['product_name','Product'],['batch_no','Batch'],['remaining_quantity','Remaining',true],['expiry_date','Expiry',false,v=>date(v)],['days_until_expiry','Days left',true,(v)=>v==null?'—':n(v)],['supplier_name','Supplier'],['expiry_status','Status']]);
+ $('#repTable').innerHTML=table(data.rep.filter(x=>Number(x.suggested_transfer)>0||Number(x.suggested_order)>0),[['product_code','SKU'],['product_name','Product'],['branch_name','Branch'],['branch_stock','Branch stock',true],['avg_daily_demand','Branch avg/day',true,v=>n(v)],['suggested_transfer','Suggested transfer',true],['warehouse_stock','Warehouse stock',true],['suggested_order','Suggested order',true]]);
+}
+['lead','safety'].forEach(id=>$('#'+id).oninput=()=>{if(data.stock)render();});
+function calc(){const D=Number($('#demand').value),S=Number($('#orderCost').value),H=Number($('#holding').value);$('#eoqResult').textContent=D>0&&S>0&&H>0?'EOQ: '+n(Math.sqrt(2*D*S/H))+' units/order':'EOQ: enter positive values for D, S and H';}
+['demand','orderCost','holding'].forEach(id=>$('#'+id).oninput=calc);
+const {data:session}=await supabase.auth.getSession();if(session.session)load();else $('#status').innerHTML='Please <a href="./">sign in to the main app</a> first.';
+</script></body></html>
