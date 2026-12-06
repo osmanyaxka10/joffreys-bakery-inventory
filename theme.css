@@ -195,3 +195,18 @@ rect.mo-r,i.mo-r{fill:#2563eb;background:#2563eb}rect.mo-t,i.mo-t{fill:#f59e0b;b
 /* sticky header and clearer rows */
 .data-table thead th{position:sticky;top:0;z-index:2}
 .data-table tbody tr:hover td{background:#f4f8ff}
+
+/* Oracle-style grid for Receiving Sheet and Transfer Sheet: header and totals stay put, only the item list scrolls */
+@media(min-width:701px){
+  .sheet-scroll{display:flex;flex-direction:column;height:calc(100vh - 118px);min-height:380px}
+  .sheet-scroll>*{flex:none}
+  .sheet-scroll>.sheet-list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;border:1px solid var(--line,#e8ebf0);border-radius:8px;padding:0 6px}
+  .sheet-scroll .sheet-bar{position:static;margin-top:8px}
+  .sheet-scroll .sh-row{scroll-margin-top:38px;scroll-margin-bottom:6px}
+  .sheet-scroll .sh-group{background:#eef2ff}
+  .sheet-scroll .rs-head{position:sticky;top:0;z-index:2;background:var(--panel,#fff)}
+  .sheet-scroll .sh-head{display:grid;grid-template-columns:1fr 64px 84px;gap:8px;padding:6px 21px 6px 10px;font-size:12px;font-weight:600;color:var(--muted,#6b7280);background:var(--panel,#fff);border:1px solid var(--line,#e8ebf0);border-bottom:0;border-radius:8px 8px 0 0;margin-top:6px}
+  .sheet-scroll .sh-head span:nth-child(2){text-align:right}.sheet-scroll .sh-head span:nth-child(3){text-align:center}
+  .sheet-scroll>.sheet-list:not(:only-child){border-top-left-radius:0;border-top-right-radius:0}
+}
+@media(max-width:700px){.sh-head{display:none}}
