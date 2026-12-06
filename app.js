@@ -131,6 +131,14 @@ function distinctCount(rows,key){
 function groupSum(rows,key,valueKey){const m=new Map();for(const r of rows||[]){const k=r[key]??'Unspecified';m.set(k,(m.get(k)||0)+Number(r[valueKey]||0));}return [...m.entries()].map(([label,value])=>({label,value}));}
 function toast(msg,type=''){const t=$('#toast');t.textContent=msg;t.className=`toast show ${type}`;clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.className='toast',4200);}
 function setLoading(msg='Loading…'){content.innerHTML=`<div class="panel loading">${esc(msg)}</div>`;}
+document.addEventListener('keydown',e=>{
+  const t=e.target;if(!(t instanceof HTMLInputElement)||!t.classList.contains('sh-qty'))return;
+  let dir=0;if(e.key==='ArrowDown'||(e.key==='Enter'&&!e.shiftKey))dir=1;else if(e.key==='ArrowUp'||(e.key==='Enter'&&e.shiftKey))dir=-1;else return;
+  const host=t.closest('.sheet-list');if(!host)return;
+  const list=[...host.querySelectorAll('.sh-row:not(.hidden) .sh-qty:not(:disabled)')];
+  const next=list[list.indexOf(t)+dir];e.preventDefault();
+  if(next){next.focus();next.select();next.scrollIntoView({block:'nearest'});}
+});
 function fail(error,context='Request failed'){console.error(error);toast(`${context}: ${error?.message||error}`,'error');}
 function updateNetworkStatus(){
   const el=$('#networkStatus');if(!el)return;
@@ -1045,7 +1053,7 @@ const pages = {
     const lagMap=new Map();const LAG=id=>lagMap.get(Number(id))||6;
     try{const {data}=await supabase.from('v_daily_receiving_report').select('date,product_id,expiry_date').eq('branch_id',1).order('date',{ascending:false}).limit(4000);
       for(const r of data||[]){const id=Number(r.product_id);if(lagMap.has(id)||!r.expiry_date||!r.date)continue;const n=Math.round((new Date(String(r.expiry_date).slice(0,10)+'T00:00:00Z')-new Date(String(r.date).slice(0,10)+'T00:00:00Z'))/864e5);if(n>=1&&n<=1000)lagMap.set(id,n);}}catch(e){console.warn('shelf life',e);}
-    content.innerHTML=`<div class="panel sheet-panel"><div class="sheet-top">
+    content.innerHTML=`<div class="panel sheet-panel sheet-scroll"><div class="sheet-top">
       <label>Date<input type="date" id="rsDate" value="${esc(d0)}" max="${esc(d0)}"></label>
       <label>Supplier<select id="rsSup">${sups.map(x=>`<option value="${x.id}" ${dev&&x.id===dev.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
       <label id="rsListWrap">List<select id="rsLst"></select></label>
@@ -1111,13 +1119,13 @@ const pages = {
     const rk=n=>{n=String(n).toLowerCase();return /club/.test(n)?0:1;};
     wh.sort((a,b)=>{const ea=expMap.get(a.name),eb=expMap.get(b.name);return (ea?ea.d:'9')<(eb?eb.d:'9')?-1:(ea?ea.d:'9')>(eb?eb.d:'9')?1:rk(a.name)-rk(b.name)||a.name.localeCompare(b.name);});
     const d0=isoToday(),ymd=d0.replace(/-/g,'');
-    content.innerHTML=`<div class="panel sheet-panel"><div class="sheet-top">
+    content.innerHTML=`<div class="panel sheet-panel sheet-scroll"><div class="sheet-top">
       <label>Date<input type="date" id="shDate" value="${esc(d0)}"></label>
       <label>To<select id="shTo">${dests.map(b=>`<option value="${b.id}" ${jed&&b.id===jed.id?'selected':''}>${esc(locationName(b.name))}</option>`).join('')}</select></label>
       <label>Reference<input id="shRef" value="TR-${ymd}-01"></label>
       <label class="sh-search">Find<input id="shFind" placeholder="Search item" autocomplete="off"></label></div>
       <div class="sheet-tools"><button class="btn" id="shFill">Fill from last receiving</button><button class="btn" id="shPrint">Print blank</button></div>
-      <div class="sheet-list" id="shList">${GROUPS.map((g,i)=>{const items=wh.filter(r=>grp(r.id)===i);return items.length?`<div class="sh-group" data-g="${i}">${g} <small>${items.length}</small></div>`+items.map(r=>`<div class="sh-row${r.stock<=0?' empty':''}" data-id="${r.id}" data-name="${esc(r.name.toLowerCase())}" data-stock="${r.stock}"><span class="sh-name">${esc(r.name)}</span><i class="sh-stock">${qty(r.stock)}${expOf(r.name)}</i><input class="sh-qty" type="number" inputmode="numeric" min="0" step="1" ${r.stock<=0?'disabled placeholder="—"':'placeholder="0"'}></div>`).join(''):'';}).join('')}</div>
+      <div class="sh-head"><span>Item</span><span>Stock</span><span>Qty</span></div><div class="sheet-list" id="shList">${GROUPS.map((g,i)=>{const items=wh.filter(r=>grp(r.id)===i);return items.length?`<div class="sh-group" data-g="${i}">${g} <small>${items.length}</small></div>`+items.map(r=>`<div class="sh-row${r.stock<=0?' empty':''}" data-id="${r.id}" data-name="${esc(r.name.toLowerCase())}" data-stock="${r.stock}"><span class="sh-name">${esc(r.name)}</span><i class="sh-stock">${qty(r.stock)}${expOf(r.name)}</i><input class="sh-qty" type="number" inputmode="numeric" min="0" step="1" ${r.stock<=0?'disabled placeholder="—"':'placeholder="0"'}></div>`).join(''):'';}).join('')}</div>
       <div class="sheet-bar"><div id="shSum">0 lines · 0 pcs</div><button class="btn primary" id="shSave" ${canPost()?'':'disabled'}>Record transfer</button></div></div>`;
     const rows=()=>$$('.sh-row',content);
     const read=()=>rows().map(r=>({row:r,id:Number(r.dataset.id),name:r.querySelector('.sh-name').textContent,stock:Number(r.dataset.stock),q:Number(r.querySelector('.sh-qty').value||0)})).filter(x=>x.q>0);
